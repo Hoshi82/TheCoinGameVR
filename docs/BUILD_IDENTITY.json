@@ -1,0 +1,10 @@
+{
+  "package_version": "0.0.91",
+  "internal_mod_version": "0.0.89",
+  "tested_revision": "Left Motion Test D",
+  "dll_sha256": {
+    "Mods/TheCoinGameVR.dll": "a3d3bc981b61b42d5afe9d4637f78023bf27552a3c7957df8bec50f560765f5e",
+    "TCGVR_OpenXR.dll": "a4519a1b3d187d082188cf98e433a4a616ec9358303647265b3fc7c35aca08e5"
+  },
+  "zip_sha256": "c531caba0faacf66da5118af57b1698c02655670556363fcee58f3ef29b3d931"
+}

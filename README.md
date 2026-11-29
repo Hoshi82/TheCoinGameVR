@@ -1,120 +1,139 @@
 # The Coin Game VR
 
-A community PC VR mod for **The Coin Game**, by **Hoshi82**.
+A community OpenXR PC VR mod for **The Coin Game**, by **Hoshi82**, developed with
+support from Codex. Play with **gamepad / mouse and keyboard**, or choose optional
+**6DoF motion controllers**. Left-handed and right-handed layouts are available.
 
-Developed with support from Codex.
-Play with head tracking, stereo rendering, mouse/gamepad controls, head-directed
-interaction, physical object grabbing, and VR-friendly menus.
+**[Download v0.0.91](https://github.com/Hoshi82/TheCoinGameVR/releases/tag/v0.0.91)** ·
+**[Installation](docs/INSTALLATION.md)** · **[Controls](docs/CONTROLS.md)** ·
+**[Report a problem](https://github.com/Hoshi82/TheCoinGameVR/issues/new/choose)**
 
-> **Input support: gamepad or mouse/keyboard only. 6DoF motion-controller hand
-> tracking and controller-directed interactions are not supported yet.**
-> Motion-controller support may be explored in the future; there is no committed
-> release date. Headset tracking is supported independently of hand controllers.
+## Thanks to BamaSuperman
 
-**[Download v0.0.90](https://github.com/Hoshi82/TheCoinGameVR/releases/tag/v0.0.90)** ·
-**[Installation](docs/INSTALLATION.md)** · **[Report a problem](https://github.com/Hoshi82/TheCoinGameVR/issues/new/choose)**
+**Special thanks to BamaSuperman for building and sharing the
+[motion-control expansion](https://github.com/BamaSuperman/The-Coin-Game-VR-Motion-Controls). This release builds on that work, which
+made optional tracked-controller support much faster to bring into The Coin Game VR.**
+BamaSuperman's motion implementation is reused and adapted under MIT; its original
+license is retained. See [credits](CREDITS.md) and [source provenance](docs/MOTION_PROVENANCE.md).
 
-## New in v0.0.90
+## New in v0.0.91
 
-- Golf cart driving now carries the VR player position correctly.
-- Room-scale movement works before entering and after leaving the cart.
-- Physical movement direction follows the VR camera base orientation.
+- Optional tracked-controller input with Auto / Classic / Motion modes.
+- Independent **Action hand** and **Controller bindings** settings for left/right play.
+- Valve Index controls, tracked hands, hand-directed aiming and grabbing.
+- Hand-aligned item/card visuals and adjustable hand-model tilt.
+- An in-game VR settings panel, comfort/turning options and input notifications.
+- Motion adaptations for supported arcade interactions, phaser aiming and swing-powered games.
 
-The package contains the exact tested **0.0.89 vehicle-test D** DLL. Its internal
-version remains unchanged to preserve the tested binary; see the
-[build documentation](docs/BUILDING.md).
+Gamepad and mouse/keyboard remain usable. Existing automatic VR startup, recentering,
+scene restoration, 16:9 menus and runtime-recommended eye resolution are retained.
 
-## Download and install
-
-Download `TheCoinGameVR-v0.0.90-Windows-x64.zip` from
-[Releases](https://github.com/Hoshi82/TheCoinGameVR/releases). **Do not use GitHub's “Source code” ZIP to install the mod.**
+## Install or update
 
 1. Install the **Microsoft Visual C++ v14 Redistributable — X64** from
    [Microsoft's official page](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/).
-2. Close the game. Back up any existing mod/loader installation.
-3. Extract the release ZIP directly into the folder containing `TheCoinGame.exe`.
-4. Start your headset software and SteamVR/OpenXR runtime, then launch the game
-   normally through Steam. VR starts automatically when the camera/runtime are ready.
+2. Close the game and back up any existing mod/loader installation.
+3. Download `TheCoinGameVR-v0.0.91-Windows-x64.zip` from
+   [Releases](https://github.com/Hoshi82/TheCoinGameVR/releases).
+4. Extract it into the folder containing `TheCoinGame.exe`, preserving its folders.
+5. On update, replace **both** `Mods/TheCoinGameVR.dll` and `TCGVR_OpenXR.dll`.
+   The previous native bridge does not provide the new motion-controller exports.
+6. Start the headset/OpenXR runtime and launch the game normally through Steam.
 
-**MelonLoader 0.7.3 is already included in the release package. You do not need to
-download or install MelonLoader separately.** Visual C++ runtime DLLs and the
-Visual C++ installer are not included; users install that prerequisite themselves.
+**MelonLoader 0.7.3 is already included; no separate MelonLoader download is needed.**
+Visual C++ runtime DLLs/installers, the game, settings, saves and user logs are not
+included. Do not install GitHub's automatically generated Source code archive.
 
-## Features
+## Choose your input
 
-- Stereo rendering through a native Unity/D3D11/OpenXR bridge.
-- Full headset rotation and position tracking, with yaw recentering.
-- Mouse/gamepad movement and horizontal turning; headset-driven vertical aim.
-- Head-directed interaction and physical object grabbing using the game's controls.
-- Automatic VR startup and restoration across scene changes.
-- Head-following **16:9 menus at 2 meters**, plus the separate gameplay HUD and
-  object interaction markers.
-- Action/button hints that update when switching input devices.
-- Eye dimensions queried from OpenXR, at **100% of the runtime recommendation**.
+**F6** cycles **Auto → Classic → Motion → Auto**. A brief notification shows the
+selected mode and active input family. Motion notifications also name the layout
+in parentheses, for example **Motion Controllers (Left-handed bindings)**.
 
-## Controls
+- **Auto** starts with classic input and switches on deliberate controller input.
+  Head/controller movement alone does not change modes. Mouse clicks, common
+  keyboard actions and XInput gamepad activity select classic input again.
+- **Classic** uses gamepad / mouse and keyboard.
+- **Motion** selects tracked-controller input. Both controllers must be tracked.
 
-| Input | Action |
-| --- | --- |
-| F5 | Toggle VR |
-| F9 | Recenter headset yaw |
-| Xbox View / Back | Recenter through XInput |
-| F11 | Capture detailed UI/interaction diagnostics |
-| F12 | Additional technical diagnostics |
+Release controller controls before activating motion; after switching modes or
+recovering tracking, release them again to arm input safely. Automatic handoff is
+deferred while a custom physics-grab prop is held; F6 explicitly releases it.
+Auto is not universal non-XInput controller detection: use explicit Classic mode
+when necessary. Settings persist in `UserData/MelonPreferences.cfg`.
 
-Use the game's normal controls for movement, interaction, grabbing, and menus.
-View/Back support applies to XInput-compatible pads, including Xbox controllers.
-Other controller types may need Steam Input to expose an Xbox-compatible device.
-F11/F12 intentionally produce verbose diagnostics and may cause a brief hitch.
+## Index controller guide
 
-## Requirements and compatibility
+![Valve Index left- and right-handed controller bindings](docs/images/Index-Controller-Guide-Left-Right.png)
 
-**Headset compatibility: So far, this mod has only been tested with the Bigscreen Beyond 2e. Meta Quest 3 and other headsets that are not native SteamVR headsets have not been tested; whether the mod works with them is unknown.**
+**[Open full-size guide](docs/images/Index-Controller-Guide-Left-Right.png)** · **[Full controls and keyboard shortcuts](docs/CONTROLS.md)**
 
+The guide shows the conventional setup: set **Action hand** and **Controller
+bindings** to the same side. Bindings select buttons/sticks; Action hand separately
+selects the physical hand that aims and holds objects. Changing one no longer
+implicitly changes the other. The controller picture is an AI-generated illustration.
 
-- The Coin Game for Windows, x64.
-- Windows 10/11 x64, headset software, and a configured OpenXR runtime.
-- [Microsoft Visual C++ v14 Redistributable X64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/).
+## VR settings
 
-Tested with **The Coin Game 1.0.11**, Unity 2022.3.62f3 Mono, Windows 10,
-**Bigscreen Beyond 2e**, SteamVR/OpenXR, and an Xbox-compatible gamepad.
-The tested runtime recommended **3560 × 3560 per eye**; this is queried dynamically,
-not hardcoded or equated with the physical panel resolution.
+**Click both thumbsticks together** to open VR Settings. The movement-side stick
+navigates/adjusts values; the action-button-side B button closes the panel. The
+footer shows the correct physical side for the selected layout. A single click
+of the action-side stick, released without the two-stick chord, invokes **Use** —
+including **mounting the bicycle** when aimed at it.
 
-The earlier v0.0.89 package was tested by removing the mod/loader, checking normal
-game startup, and reinstalling. The v0.0.90 vehicle-fix DLL was tested in the
-installed game; its hash matches the successful test log and a fresh Release
-rebuild. The new ZIP has passed packaging checks but has not had a separate
-headset reinstall test.
-Other game versions, headsets, and a fresh second PC have not been verified.
+Settings include smooth/snap turning, speed/angle, walk/teleport, walk speed,
+tunnel vision, posture/height, input mode, action hand, controller bindings and
+**Hand tilt down**. Hand tilt is a local visual wrist adjustment: positive degrees
+tilt down; default **+30°** is the tested Index preset, and **0°** restores the
+earlier model orientation. This visual correction does not change controller aim
+rays, positions or stick turn axes. Vertical stick look is disabled by default.
 
-## Possible future development
+## Requirements and tested scope
 
-6DoF motion-controller support may be investigated later. It is not implemented
-in this release, and no delivery date or guarantee is announced.
+- The Coin Game for Windows x64; tested game **1.0.11**, Unity **2022.3.62f3**, Mono.
+- Windows 10/11 x64, configured OpenXR runtime and headset software; tested Windows 10.
+- Microsoft Visual C++ v14 X64, installed separately as above.
 
-## Troubleshooting
+The integrated motion build was tested with **Bigscreen Beyond 2e + Valve Index
+controllers + SteamVR/OpenXR**. The user confirmed on-foot interaction, grabbing,
+card/hand alignment, hand tilt, layout switching, golf cart use and bicycle mounting.
+This does not establish exhaustive testing of every arcade game, bicycle driving,
+post-vehicle roomscale, collision case or controller reconnection scenario.
 
-See [installation and troubleshooting](docs/INSTALLATION.md). If a problem persists,
-[open an issue](https://github.com/Hoshi82/TheCoinGameVR/issues/new/choose) with the game/mod version, headset/runtime,
-steps to reproduce, and a relevant `MelonLoader/Latest.log`.
-Review logs for personal paths or other private information before sharing them.
+The reused project separately reports Quest 3/VDXR tests; **this integrated release
+has not been tested here on Quest 3 or other headsets/controllers**. Only Index and
+Touch interaction profiles are currently suggested; other controller families are
+not guaranteed. Legacy game builds, multiplayer compatibility and a fresh second
+PC are unverified. The assembled ZIP is checked automatically; it has not had a
+separate clean-install headset test.
 
-## Development
+Hand-attached static meshes and the club card have visual adapters; original item
+gameplay/colliders are retained. Not every item animation, particle effect, camera
+attachment or throwing interaction has a dedicated motion adapter. Eligible custom
+physics-grab props and the stock spring dragger have separate hand-driven paths.
+The physical watch model remains hidden by default and has no off-hand relocation.
 
-The repository includes the C# MelonLoader mod and C++ OpenXR bridge.
-See [building from source](docs/BUILDING.md). Game assemblies, Unity SDK headers,
-OpenXR SDK binaries, and local machine configuration are not included.
+## Troubleshooting and diagnostics
 
-## License and credits
+Use **F11** once in a failing state, then keep `MelonLoader/Latest.log` after exiting.
+Include headset/runtime, game version, input mode, action hand, binding layout and
+reproduction steps in an issue. **F12** adds technical diagnostics. Review logs for
+personal paths/private data before sharing; these keys can cause a brief hitch.
+If a stock object stays on head aim, check whether **F8** selected head aim.
+See [installation, rollback and troubleshooting](docs/INSTALLATION.md).
 
-Original The Coin Game VR source code: **MIT**, © 2026 Hoshi82 — see [LICENSE](LICENSE).
+## Source, version identity and licensing
 
-**Third-party components keep their own licenses; the MIT license for this mod
-does not relicense MelonLoader, OpenXR, or their dependencies.** The release ZIP
-retains their notices and license texts. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Both C# and C++ projects are included. See [building](docs/BUILDING.md). The public
+package is **v0.0.91**, containing the exact user-tested **0.0.89 Left Motion Test D**
+DLLs. Their internal marker remains unchanged to preserve those tested bytes.
 
-Thanks to **Lava Gang / MelonLoader**, **Khronos / OpenXR**, and their contributors.
-The game, SteamVR, and headset software are separate products, not included here.
-This community project is not affiliated with or endorsed by the game developer,
-Unity, Valve, Bigscreen, Lava Gang, or Khronos.
+Original mod code and the adapted motion implementation are MIT licensed, with
+preserved notices. Other bundled components retain their own licenses; the mod's
+MIT license does not relicense MelonLoader/OpenXR or their dependencies.
+See [LICENSE](LICENSE), [credits](CREDITS.md), [provenance](docs/MOTION_PROVENANCE.md)
+and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+This community project is not affiliated with or endorsed by devotid, Valve, Unity,
+Bigscreen, Lava Gang or Khronos. The game and all external headset/runtime software
+are separate products, not bundled here.

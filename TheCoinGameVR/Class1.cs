@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -11,9 +11,24 @@ using UnityEngine;
 
 namespace TheCoinGameVR
 {
-    public class TheCoinGameVRMod : MelonMod
+    public partial class TheCoinGameVRMod : MelonMod
     {
         private const string NativeDll = "TCGVR_OpenXR.dll";
+
+        // Motion Control Test 0.1: diagnostic placeholders only.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MotionSample
+        {
+            public int gripValid, aimValid;
+            public float gx, gy, gz, grx, gry, grz, grw;
+            public float ax, ay, az, arx, ary, arz, arw;
+            public float sx, sy, trigger, squeeze;
+            public int buttons;
+        }
+        [DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int TCGVR_GetMotionSample(int hand, out MotionSample sample);
+        private bool motionInteropFailed;
+
         private const int RenderEventCopyStereoTextures = 1001;
         private const int RenderEventSubmitSingleFrame = 1002;
         private const int BurstFrameTarget = 30;
@@ -893,7 +908,7 @@ namespace TheCoinGameVR
         private const float InteractionHudMaxDistance = 10.0f;
         private const float InteractionHudPositionSharpness = 24.0f;
 
-        private class CanvasState
+        private struct CanvasState
         {
             public Canvas Canvas;
             public RenderMode RenderMode;
@@ -906,6 +921,10 @@ namespace TheCoinGameVR
         }
 
         private readonly List<CanvasState> hudCanvasStates = new List<CanvasState>();
+        private Canvas[] cachedStereoCanvases;
+        private float nextStereoCanvasScan;
+        private long stereoHudTicks, stereoEyeTicks;
+        private int stereoTimingFrames;
         private int lastHudCanvasCount;
         private Transform vrEnabledPromptRoot;
         private bool vrPromptRootOriginallyActive;
@@ -951,8 +970,11 @@ namespace TheCoinGameVR
 
         public override void OnInitializeMelon()
         {
+            InitializeVrTurning();
+            InstallMotionInput();
             MelonLogger.Msg("====================================");
             MelonLogger.Msg("The Coin Game VR");
+            MelonLogger.Msg("EXPERIMENTAL: Left-handed Motion Test D (independent Left/Right controller bindings). Not a public release.");
             MelonLogger.Msg("Version 0.0.89 separate VR player HUD test (0.0.45 codebase)");
             MelonLogger.Msg("0.0.89 pose-test A: consistent FSM game yaw; detailed cursor dumps only after F11.");
             MelonLogger.Msg("0.0.89 menu-test F: head-following 16:9 menus at 2m; live action hints retained.");
@@ -995,6 +1017,30 @@ namespace TheCoinGameVR
 
         public override void OnSceneWasLoaded(int buildIndex, string sceneName)
         {
+            ReleaseVrHeldItemVisuals();
+            heldItemVisualsFailed = false;
+            motionControlGate.Reset();
+            controllersNeutral = false;
+            motionStickGesture.Reset();
+            motionHeld = motionPressed = motionReleased = 0;
+            motionHandoff.Reset();
+            motionFrame = -1;
+            ResetVrComfortScene();
+            RestoreVrWatchLayout();
+            cachedStereoCanvases = null;
+            ResetVrTurnInput();
+            wristwatchCanvas = null;
+            ResetVrWatchPointer();
+            ResetCoinPusherButton();
+            tutorialPanelsNeedScan = true;
+            ResetSkeeBallMotion();
+            hoopsReleaseFsm = null;
+            ReleasePhysicalGrab();
+            grabCandidate = null;
+            prizeCursorFsm = null;
+            motionTrackingCamera = null;
+            seatedPitch = 0f;
+            rightMotionArmed = false;
             MelonLogger.Msg("Scene loaded: " + sceneName);
 
             bool shouldResumeStereo = sessionStarted && stereoWanted;
@@ -1071,6 +1117,7 @@ namespace TheCoinGameVR
 
         public override void OnUpdate()
         {
+            UpdateMotionInputPolicy();
             objectSearchTimer += Time.unscaledDeltaTime;
 
             if (objectSearchTimer >= ObjectSearchInterval)
@@ -1087,14 +1134,21 @@ namespace TheCoinGameVR
             if (UnityEngine.Input.GetKeyDown(KeyCode.F5))
                 ToggleMasterVR();
 
+            UpdateVrTutorialPanels();
+            UpdateVrWristwatch();
+            UpdateVrSkyDitherToggle();
+            UpdateVrTrackedHandsToggle();
+
             if (UnityEngine.Input.GetKeyDown(KeyCode.F9) || ReadGamepadRecenterPressed())
             {
                 recenterRequested = true;
+                seatedPitch = 0f;
                 MelonLogger.Msg("HMD recenter requested (yaw only).");
             }
 
             if (UnityEngine.Input.GetKeyDown(KeyCode.F11))
             {
+                LogMotionControllerStatus();
                 vrDetailedDiagnosticUntil = Time.unscaledTime + 8.0f;
                 vrGrabDiagnosticStates.Clear();
                 vrGrabProbeUntil = vrDetailedDiagnosticUntil;
@@ -1138,6 +1192,7 @@ namespace TheCoinGameVR
             LogOpenXRStatus();
             ReadHeadPose();
             ReadStereoData();
+            UpdateSeatedAim();
 
             if (vrMasterWanted)
             {
@@ -1160,6 +1215,7 @@ namespace TheCoinGameVR
 
         public override void OnLateUpdate()
         {
+            ApplyVrStickTurn();
             if (vrMasterWanted && hideOwnHead)
                 ApplyHeadVisibility();
 
@@ -1223,6 +1279,7 @@ namespace TheCoinGameVR
                 }
             }
 
+            UpdateVrTeleport();
             Vector3 cameraPositionNow = playerCamera.transform.localPosition;
             Quaternion cameraRotationNow = playerCamera.transform.localRotation;
 
@@ -1327,11 +1384,15 @@ namespace TheCoinGameVR
             if (bodyFollowEnabled && CanApplyOnFootBodyFollow())
                 ApplyImmediateBodyFollow(ref relativePosition, baseRotation);
 
-            Vector3 finalPosition = basePosition + relativePosition;
-            Quaternion finalRotation = baseRotation * relativeRotation;
+            Vector3 heightOffset = GetVrHeightOffset();
+            Vector3 finalPosition = basePosition + relativePosition + heightOffset;
+            Quaternion finalRotation = baseRotation * relativeRotation * SeatedPitchRotation;
 
             playerCamera.transform.localPosition = finalPosition;
             playerCamera.transform.localRotation = finalRotation;
+            CaptureMotionTrackingOrigin();
+            UpdateVrComfortVisuals();
+            UpdateCoinPusherButton();
 
             UpdateWorldSpaceInteractionHud();
             UpdateVrPcCursorScale();
@@ -1388,8 +1449,8 @@ namespace TheCoinGameVR
                 renderPoseSnapshotReadyThisFrame = false;
             }
 
-            lastAppliedPosition = relativePosition;
-            lastAppliedRotation = relativeRotation;
+            lastAppliedPosition = relativePosition + heightOffset;
+            lastAppliedRotation = relativeRotation * SeatedPitchRotation;
             lastFinalCameraPosition = finalPosition;
             lastFinalCameraRotation = finalRotation;
             trackingContributionApplied = true;
@@ -1456,6 +1517,8 @@ namespace TheCoinGameVR
             if (vrMasterWanted)
             {
                 vrMasterWanted = false;
+                ResetVrComfortScene();
+                HideCoinPusherButton();
                 vrActivationPending = false;
                 continuousWanted = false;
                 continuousVRRendering = false;
@@ -2539,7 +2602,7 @@ namespace TheCoinGameVR
                             Quaternion.Inverse(referenceHeadRotation) *
                             currentHeadRotation;
 
-                        aimRotation = GetGameYawRotation() * relativeRotation;
+                        aimRotation = GetGameYawRotation() * relativeRotation * SeatedPitchRotation;
                     }
 
                     mouseLookCameraTargetRotField.SetValue(
@@ -2628,7 +2691,8 @@ namespace TheCoinGameVR
 
             playerCamera.transform.localRotation =
                 GetGameYawRotation() *
-                relativeRotation;
+                relativeRotation * SeatedPitchRotation;
+            CaptureMotionTrackingOrigin();
         }
 
         // ====================================================
@@ -3440,19 +3504,29 @@ namespace TheCoinGameVR
         {
             hudCanvasStates.Clear();
 
-            Canvas[] canvases = Resources.FindObjectsOfTypeAll<Canvas>();
+            float now = Time.unscaledTime;
+            if (cachedStereoCanvases == null || now >= nextStereoCanvasScan)
+            {
+                cachedStereoCanvases = Resources.FindObjectsOfTypeAll<Canvas>();
+                nextStereoCanvasScan = now + 0.5f;
+            }
             int prepared = 0;
 
-            foreach (Canvas canvas in canvases)
+            foreach (Canvas canvas in cachedStereoCanvases)
             {
-                if (!IsSourceCanvasVisible(canvas))
+                if (canvas == null)
                     continue;
 
                 // Nested canvases inherit their root's projection.
-                if (!canvas.isRootCanvas)
+                bool wristwatch = canvas.name == WristwatchCanvasName && IsVrWatchOpen;
+                if (canvas.name == WristwatchCanvasName && !wristwatch)
+                    continue;
+                if (wristwatch && PreparePersistentVrWatch(canvas, eyeCamera))
+                    continue;
+                if (!canvas.isRootCanvas && !wristwatch)
                     continue;
 
-                bool shouldAttach = false;
+                bool shouldAttach = wristwatch;
 
                 if (canvas.renderMode == RenderMode.ScreenSpaceOverlay)
                 {
@@ -3461,14 +3535,14 @@ namespace TheCoinGameVR
                 else if (canvas.renderMode == RenderMode.ScreenSpaceCamera)
                 {
                     Camera wc = canvas.worldCamera;
-                    shouldAttach =
+                    shouldAttach |=
                         wc == null ||
                         wc == playerCamera ||
                         wc == leftEyeCamera ||
                         wc == rightEyeCamera;
                 }
 
-                if (!shouldAttach)
+                if (!shouldAttach || !IsSourceCanvasVisible(canvas))
                     continue;
 
                 CanvasState state = new CanvasState();
@@ -3502,7 +3576,7 @@ namespace TheCoinGameVR
                 // Give anchored UI a 16:9 layout area regardless of the
                 // desktop monitor. Use uniform scaling to preserve text and
                 // icon proportions rather than squeezing an ultrawide image.
-                Vector2 menuSize = new Vector2(pixelSize.y * VrMenuAspect, pixelSize.y);
+                Vector2 menuSize = wristwatch ? pixelSize : new Vector2(pixelSize.y * VrMenuAspect, pixelSize.y);
                 rect.sizeDelta = menuSize;
                 float scale = VrMenuWidth / menuSize.x;
                 Vector3 parentScale = rect.parent != null ? rect.parent.lossyScale : Vector3.one;
@@ -3513,11 +3587,20 @@ namespace TheCoinGameVR
                 rect.position = playerCamera.transform.position +
                     playerCamera.transform.forward * Mathf.Max(VrMenuDistance, eyeCamera.nearClipPlane + 0.1f);
                 rect.rotation = playerCamera.transform.rotation;
+                if (wristwatch)
+                {
+                    SetVrWatchCanvas(canvas);
+                    PositionVrWatch(rect, eyeCamera);
+                    SizeVrWatch(rect, menuSize);
+                }
                 prepared++;
             }
 
             lastHudCanvasCount = prepared;
-            Canvas.ForceUpdateCanvases();
+            if (prepared > 0 || vrWatchLayoutNeedsUpdate)
+                Canvas.ForceUpdateCanvases();
+            vrWatchLayoutNeedsUpdate = false;
+            UpdateVrWatchPointerForEye(eyeCamera);
         }
 
         private bool IsSourceCanvasVisible(Canvas canvas)
@@ -3574,44 +3657,80 @@ namespace TheCoinGameVR
 
         private void RestoreHudCanvases()
         {
+            if (hudCanvasStates.Count == 0)
+                return;
             for (int i = hudCanvasStates.Count - 1; i >= 0; i--)
             {
                 CanvasState state = hudCanvasStates[i];
-                if (state == null || state.Canvas == null)
-                    continue;
-
-                state.Canvas.renderMode = state.RenderMode;
-                state.Canvas.worldCamera = state.WorldCamera;
-                state.Canvas.planeDistance = state.PlaneDistance;
-                if (state.Rect != null)
-                {
-                    state.Rect.anchorMin = state.AnchorMin;
-                    state.Rect.anchorMax = state.AnchorMax;
-                    state.Rect.pivot = state.Pivot;
-                    state.Rect.sizeDelta = state.SizeDelta;
-                    state.Rect.anchoredPosition = state.AnchoredPosition;
-                    state.Rect.localPosition = state.LocalPosition;
-                    state.Rect.localRotation = state.LocalRotation;
-                    state.Rect.localScale = state.LocalScale;
-                }
+                RestoreHudCanvas(state);
             }
 
             hudCanvasStates.Clear();
             Canvas.ForceUpdateCanvases();
         }
 
-        private void RenderEyeWithHud(Camera eyeCamera)
+        private static void RestoreHudCanvas(CanvasState state)
         {
+            if (state.Canvas == null)
+                return;
+            state.Canvas.renderMode = state.RenderMode;
+            state.Canvas.worldCamera = state.WorldCamera;
+            state.Canvas.planeDistance = state.PlaneDistance;
+            if (state.Rect == null)
+                return;
+            state.Rect.anchorMin = state.AnchorMin;
+            state.Rect.anchorMax = state.AnchorMax;
+            state.Rect.pivot = state.Pivot;
+            state.Rect.sizeDelta = state.SizeDelta;
+            state.Rect.anchoredPosition = state.AnchoredPosition;
+            state.Rect.localPosition = state.LocalPosition;
+            state.Rect.localRotation = state.LocalRotation;
+            state.Rect.localScale = state.LocalScale;
+        }
+
+        private void RenderEyePairWithHud()
+        {
+            long prepareStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            long renderStart = 0;
+            long renderEnd = 0;
             try
             {
-                PrepareHudForEye(eyeCamera);
+                UpdateVrInputToast();
+                PrepareHudForEye(leftEyeCamera);
                 HideOriginalPlayerHudForVrEye();
-                eyeCamera.Render();
+                BeginWatchForeground();
+                BeginVrHeldItemVisuals();
+                BeginVrTrackedHandPose();
+                PositionVrHeldItemVisualsAtHand();
+                BeginVrPhaserPose();
+                renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                RenderEyeWithWatchForeground(leftEyeCamera);
+                foreach (CanvasState state in hudCanvasStates)
+                {
+                    if (state.Canvas != null)
+                        state.Canvas.worldCamera = rightEyeCamera;
+                }
+                RenderEyeWithWatchForeground(rightEyeCamera);
+                renderEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             }
             finally
             {
+                try { EndVrPhaserPose(); }
+                finally
+                {
+                    try { EndVrTrackedHandPose(); }
+                    finally { EndVrHeldItemVisuals(); }
+                }
+                EndWatchForeground();
                 RestoreOriginalPlayerHudAfterVrEye();
                 RestoreHudCanvases();
+                if (renderEnd != 0)
+                {
+                    stereoHudTicks += renderStart - prepareStart +
+                        System.Diagnostics.Stopwatch.GetTimestamp() - renderEnd;
+                    stereoEyeTicks += renderEnd - renderStart;
+                    stereoTimingFrames++;
+                }
             }
         }
 
@@ -4418,12 +4537,11 @@ namespace TheCoinGameVR
         {
             selectedHit = new RaycastHit();
 
-            Vector3 origin = playerCamera.transform.position;
-            Vector3 direction = playerCamera.transform.forward.normalized;
+            Ray aim = GetWorldCursorAim();
 
             RaycastHit[] hits = Physics.RaycastAll(
-                origin,
-                direction,
+                aim.origin,
+                aim.direction,
                 InteractionHudMaxDistance,
                 Physics.DefaultRaycastLayers,
                 QueryTriggerInteraction.Collide);
@@ -5299,14 +5417,12 @@ namespace TheCoinGameVR
             if (playerCamera == null)
                 return false;
 
-            Vector3 origin = playerCamera.transform.position;
-            Vector3 direction =
-                playerCamera.transform.forward.normalized;
+            Ray aim = GetWorldCursorAim();
 
             RaycastHit[] hits =
                 Physics.RaycastAll(
-                    origin,
-                    direction,
+                    aim.origin,
+                    aim.direction,
                     VrWorldCursorMaxDistance,
                     Physics.DefaultRaycastLayers,
                     QueryTriggerInteraction.Collide);
@@ -5669,6 +5785,17 @@ namespace TheCoinGameVR
                 vrFramePacingOver30Ms +
                 " over50=" +
                 vrFramePacingOver50Ms);
+
+            if (stereoTimingFrames > 0)
+            {
+                double milliseconds = 1000.0 / (System.Diagnostics.Stopwatch.Frequency * (double)stereoTimingFrames);
+                MelonLogger.Msg(string.Format("MOTION 0.9.1: Stereo CPU wall time UI={0:F2}ms eye pair={1:F2}ms watch={2} pointer={3:F2}ms",
+                    stereoHudTicks * milliseconds, stereoEyeTicks * milliseconds, IsVrWatchOpen,
+                    watchPointerTicks * milliseconds));
+                stereoHudTicks = stereoEyeTicks = 0;
+                watchPointerTicks = 0;
+                stereoTimingFrames = 0;
+            }
 
             vrFramePacingWindowStart = now;
             vrNextFramePacingLogTime = now + 5.0f;
@@ -6208,8 +6335,7 @@ namespace TheCoinGameVR
             if (leftEyeCamera == null || rightEyeCamera == null)
                 return;
 
-            RenderEyeWithHud(leftEyeCamera);
-            RenderEyeWithHud(rightEyeCamera);
+            RenderEyePairWithHud();
 
             UpdateRenderSubmitDiagnostic();
 
@@ -6546,7 +6672,7 @@ namespace TheCoinGameVR
             if (found == null)
                 return;
 
-            if (playerCamera != null && playerCamera != found)
+            if (!ReferenceEquals(playerCamera, null) && !ReferenceEquals(playerCamera, found))
             {
                 RestoreMouseLookPitch();
                 RestorePlayMakerHorizontalHeadAim();
@@ -6933,6 +7059,14 @@ namespace TheCoinGameVR
 
         public override void OnDeinitializeMelon()
         {
+            ReleaseVrHeldItemVisuals();
+            ReleaseVrArmMesh();
+            DestroyVrInputToast();
+            DestroyVrComfortVisuals();
+            DestroyVrWatchPointer();
+            DestroyCoinPusherButton();
+            RestoreVrTutorialPanels();
+            RemoveMotionInput();
             RestoreVrPromptRootActivation();
             MelonLogger.Msg("The Coin Game VR shutdown...");
 

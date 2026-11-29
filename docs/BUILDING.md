@@ -36,16 +36,31 @@ Outputs:
 - `TheCoinGameVR/bin/Release/TheCoinGameVR.dll`
 - `x64/Release/TCGVR_OpenXR.dll`
 
-Builds do not automatically install into the game. Back up the installed files
-before testing. The v0.0.90 release uses the validated existing native binary,
-not a newly rebuilt native DLL; a local rebuild is not guaranteed byte-identical.
-The managed code corresponds to the successfully tested 0.0.89 vehicle-test D
-configuration. v0.0.90 is the public package version; the DLL keeps its tested
-0.0.89 internal marker. A Release rebuild of the development project matched
-the installed DLL and successful test log hash byte-for-byte. Compiler versions,
-source paths, PDB settings, and dependency versions can affect reproducibility
-when building the portable publication copy on another machine.
+Builds do not automatically install into the game.
 
-Check head tracking, stereo/world stability, recentering, controller/mouse aim,
-grabbing, UI hints, menus, and scene transitions in the headset after changes.
-Successful compilation alone does not establish correct VR behavior.
+## v0.0.91 build identity
+
+This public package preserves the **exact user-tested Left Motion Test D binaries**.
+Their internal MelonLoader version is 0.0.89 and the startup log says Test D; the
+package version is v0.0.91. This is intentional, not the old non-motion release.
+Both native and managed DLLs must be updated together.
+
+- Managed SHA-256: `a3d3bc981b61b42d5afe9d4637f78023bf27552a3c7957df8bec50f560765f5e`
+- Native SHA-256: `a4519a1b3d187d082188cf98e433a4a616ec9358303647265b3fc7c35aca08e5`
+
+The public source matches the tested development source and builds Release x64.
+Source paths, PDB paths/compiler versions can change binary hashes across build
+locations. Build success does not replace headset/physics/gameplay tests.
+
+The motion implementation is derived from BamaSuperman's MIT-licensed project;
+see [provenance](MOTION_PROVENANCE.md) before redistributing modifications.
+
+## Focused checks
+
+After configuring `Build.Local.props`, run `Tests/run-tests.ps1` in PowerShell.
+Alternatively pass `-TheCoinGameDir` with your installation path. The checks use
+your local game/Unity/Harmony assemblies; none are redistributed. They cover
+input arming/handoff, stick gestures, item/card math, hand tilt and rewriting the
+installed stock dragger's IL. They do not execute a Unity scene, physics or headset.
+The legacy test compiler can warn about ReadOnlySpan/netstandard references;
+the tested paths still execute. Runtime validation remains necessary.

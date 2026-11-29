@@ -6,14 +6,14 @@ body:
     id: versions
     attributes:
       label: Game and mod versions
-      placeholder: "The Coin Game 1.0.11 / mod 0.0.89"
+      placeholder: "The Coin Game 1.0.11 / package 0.0.91 / internal Test D"
     validations:
       required: true
   - type: textarea
     id: setup
     attributes:
       label: Hardware and runtime
-      description: Windows version, headset, OpenXR runtime, GPU, and controller/input.
+      description: Windows, headset, OpenXR runtime, GPU, controllers, input mode, Action hand and Controller bindings.
     validations:
       required: true
   - type: textarea

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -31,6 +31,22 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(TheCoinGameDir)\MelonLoader\net472\0Harmony.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Rewired_Core">
+      <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\Rewired_Core.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PlayMaker">
+      <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\PlayMaker.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\Assembly-CSharp.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="MelonLoader">
       <HintPath>$(TheCoinGameDir)\MelonLoader\net472\MelonLoader.dll</HintPath>
     </Reference>
@@ -44,6 +60,18 @@
     <Reference Include="System.Xml" />
     <Reference Include="UnityEngine">
       <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\UnityEngine.dll</HintPath>
+    </Reference>
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\Unity.TextMeshPro.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>$(TheCoinGameDir)\TheCoinGame_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
@@ -63,6 +91,26 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Class1.cs" />
+    <Compile Include="MotionInputPolicy.cs" />
+    <Compile Include="VrInputToast.cs" />
+    <Compile Include="MotionControlGate.cs" />
+    <Compile Include="MotionActionTransitions.cs" />
+    <Compile Include="MotionDiagnostics.cs" />
+    <Compile Include="MotionControls.cs" />
+    <Compile Include="StockHandDrag.cs" />
+    <Compile Include="StockDragIL.cs" />
+    <Compile Include="SkeeBallMotion.cs" />
+    <Compile Include="SuperHoopsMotion.cs" />
+    <Compile Include="VrTutorialPanels.cs" />
+    <Compile Include="CoinPusherButton.cs" />
+    <Compile Include="VrWristwatch.cs" />
+    <Compile Include="VrTurning.cs" />
+    <Compile Include="VrComfortSettings.cs" />
+    <Compile Include="VrTrackedHands.cs" />
+    <Compile Include="VrHandPoseMath.cs" />
+    <Compile Include="VrHeldItems.cs" />
+    <Compile Include="VrHeldItemMath.cs" />
+    <Compile Include="VrArcadeAim.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

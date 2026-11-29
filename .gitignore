@@ -9,6 +9,7 @@ Build.Local.props
 *.suo
 *.log
 *.dll
+*.exe
 *.pdb
 *.mdb
 *.lib

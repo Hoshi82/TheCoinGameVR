@@ -23,3 +23,13 @@ the native bridge are obtained from the developer's own Unity installation.
 
 The full upstream credits and component sources remain in
 `MelonLoader/Documentation/README.md` and `TheCoinGameVR_Docs/` inside the ZIP.
+
+## Motion-control implementation
+
+This source and the compiled C#/native mod include code adapted from
+[BamaSuperman's motion-control expansion](https://github.com/BamaSuperman/The-Coin-Game-VR-Motion-Controls/tree/b88669c7e0c6b90a701ddafdfb44c3ed7b0ae5f4) under MIT.
+The original license is preserved in
+[BamaSuperman-MotionControls-MIT.txt](third_party_licenses/BamaSuperman-MotionControls-MIT.txt).
+See [credits](CREDITS.md) and [provenance](docs/MOTION_PROVENANCE.md).
+The mod's MIT statement includes this adapted MIT-licensed implementation; it
+does not replace the separately licensed loader/runtime dependencies above.

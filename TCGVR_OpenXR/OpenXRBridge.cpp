@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 
 #include <windows.h>
 #include <d3d11.h>
@@ -31,6 +31,151 @@ static XrSession g_session = XR_NULL_HANDLE;
 
 static XrSpace g_localSpace = XR_NULL_HANDLE;
 static XrSpace g_viewSpace = XR_NULL_HANDLE;
+
+// Motion Control Test 0.1: independent controller input (no gameplay injection).
+struct MotionSample {
+    int gripValid, aimValid;
+    float grip[7], aim[7], stick[2], trigger, squeeze;
+    int buttons;
+};
+static_assert(sizeof(MotionSample) == 84, "MotionSample must match the managed interop layout");
+static std::mutex motionMutex;
+static MotionSample motionSamples[2]{};
+static ULONGLONG motionSampleTick = 0;
+static XrActionSet motionSet = XR_NULL_HANDLE;
+static XrPath motionHands[2]{};
+static XrAction motionGrip{}, motionAim{}, motionStick{}, motionTrigger{}, motionSqueeze{}, motionPrimary{}, motionSecondary{}, motionStickClick{};
+static XrSpace motionGripSpace[2]{}, motionAimSpace[2]{};
+static bool motionReady = false;
+static int motionInitResult = 0;
+
+static XrResult MotionCreateAction(XrAction& action, XrActionType type, const char* name) {
+    XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
+    info.actionType = type;
+    strcpy_s(info.actionName, name);
+    strcpy_s(info.localizedActionName, name);
+    info.countSubactionPaths = 2;
+    info.subactionPaths = motionHands;
+    return xrCreateAction(motionSet, &info, &action);
+}
+static XrResult MotionInitialize() {
+    XrResult r;
+    if (XR_FAILED(r = xrStringToPath(g_instance, "/user/hand/left", &motionHands[0]))) return r;
+    if (XR_FAILED(r = xrStringToPath(g_instance, "/user/hand/right", &motionHands[1]))) return r;
+    XrActionSetCreateInfo setInfo{XR_TYPE_ACTION_SET_CREATE_INFO};
+    strcpy_s(setInfo.actionSetName, "tcg_motion");
+    strcpy_s(setInfo.localizedActionSetName, "Coin Game Motion Controls");
+    if (XR_FAILED(r = xrCreateActionSet(g_instance, &setInfo, &motionSet))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionGrip, XR_ACTION_TYPE_POSE_INPUT, "grip_pose"))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionAim, XR_ACTION_TYPE_POSE_INPUT, "aim_pose"))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionStick, XR_ACTION_TYPE_VECTOR2F_INPUT, "thumbstick"))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionTrigger, XR_ACTION_TYPE_FLOAT_INPUT, "trigger"))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionSqueeze, XR_ACTION_TYPE_FLOAT_INPUT, "squeeze"))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionPrimary, XR_ACTION_TYPE_BOOLEAN_INPUT, "primary"))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionSecondary, XR_ACTION_TYPE_BOOLEAN_INPUT, "secondary"))) return r;
+    if (XR_FAILED(r = MotionCreateAction(motionStickClick, XR_ACTION_TYPE_BOOLEAN_INPUT, "stick_click"))) return r;
+    // Suggest each profile independently: an unsupported profile must not
+    // prevent bindings for the user's actual controllers.
+    bool profileAccepted = false;
+    XrResult profileError = XR_ERROR_PATH_UNSUPPORTED;
+    for (int profile = 0; profile < 2; ++profile) {
+        const bool index = profile == 1;
+        std::vector<XrActionSuggestedBinding> bindings;
+        for (int i = 0; i < 2; ++i) {
+            const char* prefix = i ? "/user/hand/right/input/" : "/user/hand/left/input/";
+            // Index grip force is a deliberate squeeze, rather than merely
+            // closing the fingers around a controller strapped to the hand.
+            const char* suffix[] = {"grip/pose", "aim/pose", "thumbstick", "trigger/value", index ? "squeeze/force" : "squeeze/value",
+                (index || i) ? "a/click" : "x/click", (index || i) ? "b/click" : "y/click", "thumbstick/click"};
+            XrAction actions[] = {motionGrip,motionAim,motionStick,motionTrigger,motionSqueeze,motionPrimary,motionSecondary,motionStickClick};
+            for (int j = 0; j < 8; ++j) {
+                char path[XR_MAX_PATH_LENGTH]{};
+                strcpy_s(path, prefix); strcat_s(path, suffix[j]);
+                XrPath bindingPath{};
+                if (XR_FAILED(r = xrStringToPath(g_instance, path, &bindingPath))) return r;
+                bindings.push_back({actions[j], bindingPath});
+            }
+        }
+        XrInteractionProfileSuggestedBinding suggestion{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+        const char* path = index ? "/interaction_profiles/valve/index_controller" : "/interaction_profiles/oculus/touch_controller";
+        if (XR_FAILED(r = xrStringToPath(g_instance, path, &suggestion.interactionProfile))) return r;
+        suggestion.countSuggestedBindings = static_cast<uint32_t>(bindings.size());
+        suggestion.suggestedBindings = bindings.data();
+        r = xrSuggestInteractionProfileBindings(g_instance, &suggestion);
+        if (XR_SUCCEEDED(r)) profileAccepted = true;
+        else profileError = r;
+    }
+    if (!profileAccepted) return profileError;
+    for(int i=0;i<2;++i) {
+        XrActionSpaceCreateInfo info{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+        info.subactionPath=motionHands[i]; info.poseInActionSpace.orientation.w=1;
+        info.action=motionGrip;
+        if(XR_FAILED(r=xrCreateActionSpace(g_session,&info,&motionGripSpace[i]))) return r;
+        info.action=motionAim;
+        if(XR_FAILED(r=xrCreateActionSpace(g_session,&info,&motionAimSpace[i]))) return r;
+    }
+    XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+    attach.countActionSets=1; attach.actionSets=&motionSet;
+    return xrAttachSessionActionSets(g_session,&attach);
+}
+static int MotionPose(XrAction action,XrSpace space,XrPath hand,XrTime time,float* pose) {
+    XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO}; info.action=action; info.subactionPath=hand;
+    XrActionStatePose state{XR_TYPE_ACTION_STATE_POSE};
+    if(XR_FAILED(xrGetActionStatePose(g_session,&info,&state)) || !state.isActive) return 0;
+    XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+    const XrSpaceLocationFlags required=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_ORIENTATION_VALID_BIT|XR_SPACE_LOCATION_POSITION_TRACKED_BIT|XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+    if(XR_FAILED(xrLocateSpace(space,g_localSpace,time,&loc)) || (loc.locationFlags & required)!=required) return 0;
+    pose[0]=loc.pose.position.x; pose[1]=loc.pose.position.y; pose[2]=loc.pose.position.z;
+    pose[3]=loc.pose.orientation.x; pose[4]=loc.pose.orientation.y; pose[5]=loc.pose.orientation.z; pose[6]=loc.pose.orientation.w;
+    return 1;
+}
+static float MotionFloat(XrAction action,XrPath hand) {
+    XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO}; info.action=action; info.subactionPath=hand;
+    XrActionStateFloat state{XR_TYPE_ACTION_STATE_FLOAT};
+    return XR_SUCCEEDED(xrGetActionStateFloat(g_session,&info,&state)) && state.isActive ? state.currentState : 0.f;
+}
+static int MotionButton(XrAction action,XrPath hand) {
+    XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO}; info.action=action; info.subactionPath=hand;
+    XrActionStateBoolean state{XR_TYPE_ACTION_STATE_BOOLEAN};
+    return XR_SUCCEEDED(xrGetActionStateBoolean(g_session,&info,&state)) && state.isActive && state.currentState ? 1:0;
+}
+static void MotionUpdate(XrTime time) {
+    if(!motionReady) return;
+    MotionSample samples[2]{};
+    XrActiveActionSet active{motionSet,XR_NULL_PATH};
+    XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO}; sync.countActiveActionSets=1; sync.activeActionSets=&active;
+    if(xrSyncActions(g_session,&sync)==XR_SUCCESS) {
+        for(int i=0;i<2;++i) {
+            auto& v=samples[i];
+            v.gripValid=MotionPose(motionGrip,motionGripSpace[i],motionHands[i],time,v.grip);
+            v.aimValid=MotionPose(motionAim,motionAimSpace[i],motionHands[i],time,v.aim);
+            XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO}; info.action=motionStick; info.subactionPath=motionHands[i];
+            XrActionStateVector2f stick{XR_TYPE_ACTION_STATE_VECTOR2F};
+            if(XR_SUCCEEDED(xrGetActionStateVector2f(g_session,&info,&stick)) && stick.isActive) {v.stick[0]=stick.currentState.x;v.stick[1]=stick.currentState.y;}
+            v.trigger=MotionFloat(motionTrigger,motionHands[i]); v.squeeze=MotionFloat(motionSqueeze,motionHands[i]);
+            v.buttons=MotionButton(motionPrimary,motionHands[i]) | (MotionButton(motionSecondary,motionHands[i])<<1) | (MotionButton(motionStickClick,motionHands[i])<<2);
+        }
+    }
+    std::lock_guard<std::mutex> lock(motionMutex);
+    memcpy(motionSamples,samples,sizeof(samples)); motionSampleTick=GetTickCount64();
+}
+extern "C" __declspec(dllexport) int TCGVR_GetMotionInitResult() {return motionInitResult;}
+extern "C" __declspec(dllexport) int TCGVR_GetMotionSample(int hand,MotionSample* sample) {
+    if(!sample || hand<0 || hand>1) return 0;
+    std::lock_guard<std::mutex> lock(motionMutex);
+    if(!motionSampleTick || GetTickCount64()-motionSampleTick>250) {*sample=MotionSample{};return 0;}
+    *sample=motionSamples[hand]; return 1;
+}
+static void MotionDestroySpaces() {
+    motionReady=false;
+    for(int i=0;i<2;++i) {
+        if(motionGripSpace[i]) xrDestroySpace(motionGripSpace[i]);
+        if(motionAimSpace[i]) xrDestroySpace(motionAimSpace[i]);
+        motionGripSpace[i]=motionAimSpace[i]=XR_NULL_HANDLE;
+    }
+    std::lock_guard<std::mutex> lock(motionMutex); motionSampleTick=0;
+}
+
 
 static XrEnvironmentBlendMode g_environmentBlendMode =
 XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
@@ -1436,6 +1581,7 @@ static void TrackingThreadMain()
                     UpdateStereoViews(
                         xrTime
                     );
+                MotionUpdate(xrTime);
             }
 
 
@@ -3762,6 +3908,8 @@ extern "C"
         }
 
 
+        motionInitResult = static_cast<int>(MotionInitialize());
+        motionReady = (motionInitResult == XR_SUCCESS);
         return 1;
     }
 
@@ -4943,6 +5091,7 @@ extern "C"
         );
 
 
+        MotionDestroySpaces();
         ClearUnityTexturePointers();
 
 
@@ -5014,6 +5163,7 @@ extern "C"
             XR_NULL_HANDLE
             )
         {
+            if(motionSet) { xrDestroyActionSet(motionSet); motionSet=XR_NULL_HANDLE; }
             xrDestroyInstance(
                 g_instance
             );

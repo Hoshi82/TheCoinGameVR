@@ -13,7 +13,7 @@ namespace TheCoinGameVR
         {
             try
             {
-                MelonLogger.Msg("MOTION_STATUS: test=left-D mode=" + inputMode.Value +
+                MelonLogger.Msg("MOTION_STATUS: test=arcade-C mode=" + inputMode.Value +
                     " active=" + (MotionInputSelected ? "Motion" : "Classic") +
                     " actionHand=" + (DominantHandIndex == 0 ? "Left" : "Right") +
                     " nativeInit=" + TCGVR_GetMotionInitResult() + " sampleBytes=" + Marshal.SizeOf(typeof(MotionSample)) +

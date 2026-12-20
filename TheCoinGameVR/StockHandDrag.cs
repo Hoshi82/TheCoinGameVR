@@ -51,7 +51,7 @@ namespace TheCoinGameVR
         private static Ray StockDragHandRay(Camera camera, Vector3 screenPoint)
         {
             var owner = motionOwner;
-            if (owner != null && owner.TryGetRightHandAim(out Ray ray))
+            if (owner != null && owner.TryGetActionHandAim(out Ray ray))
             {
                 if (!owner.stockHandDragLogged)
                 {
@@ -67,7 +67,7 @@ namespace TheCoinGameVR
         private static Vector3 StockDragHandPoint(ref Ray ray, float stockDistance)
         {
             var owner = motionOwner;
-            return owner != null && owner.TryGetRightHandAim(out Ray current)
+            return owner != null && owner.TryGetActionHandAim(out Ray current)
                 ? current.GetPoint(0.12f) : ray.GetPoint(stockDistance);
         }
     }

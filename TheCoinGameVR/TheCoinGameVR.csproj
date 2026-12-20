@@ -92,6 +92,7 @@
   <ItemGroup>
     <Compile Include="Class1.cs" />
     <Compile Include="MotionInputPolicy.cs" />
+    <Compile Include="MotionPromptLabels.cs" />
     <Compile Include="VrInputToast.cs" />
     <Compile Include="MotionControlGate.cs" />
     <Compile Include="MotionActionTransitions.cs" />
@@ -111,6 +112,8 @@
     <Compile Include="VrHeldItems.cs" />
     <Compile Include="VrHeldItemMath.cs" />
     <Compile Include="VrArcadeAim.cs" />
+    <Compile Include="VrArcadeThrow.cs" />
+    <Compile Include="VrArcadeMath.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

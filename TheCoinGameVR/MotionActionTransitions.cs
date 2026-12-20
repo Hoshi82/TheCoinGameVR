@@ -1,5 +1,27 @@
 namespace TheCoinGameVR
 {
+    // The settings shortcut must work even when gameplay motion input is disabled.
+    internal sealed class MotionSettingsChord
+    {
+        private bool armed;
+        internal void Reset() { armed = false; }
+
+        internal bool Toggle(bool available, int leftButtons, int rightButtons)
+        {
+            const int stickClick = 4;
+            if (!available) { Reset(); return false; }
+            if (((leftButtons | rightButtons) & stickClick) == 0) armed = true;
+            if (!armed || (leftButtons & rightButtons & stickClick) == 0) return false;
+            armed = false;
+            return true;
+        }
+
+        internal static bool AllowInput(bool selected, bool settingsOpen)
+        {
+            return selected || settingsOpen;
+        }
+    }
+
     internal sealed class MotionStickGesture
     {
         private bool dominantWasHeld, chord;

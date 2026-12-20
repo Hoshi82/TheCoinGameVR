@@ -302,9 +302,13 @@ namespace TheCoinGameVR
                 return;
             }
 
-            if (!trackedHandModelsEnabled || !CanUseMotionInput || !CanApplyOnFootBodyFollow() ||
+            bool arcadePreview = CanPreviewArcadeCalibration || CanPreviewArcadeTool;
+            bool arcadePose = arcadePreview || (CanUseMotionInput && IsTrackedArcadePoseActive());
+            if (!trackedHandModelsEnabled || (!CanUseMotionInput && !arcadePreview) ||
+                (!CanApplyOnFootBodyFollow() && !arcadePose) ||
                 motionTrackingCamera != playerCamera || !bodyMeshModified ||
-                bodyRenderer == null || !bodyRenderer.enabled || !bodyRenderer.gameObject.activeInHierarchy)
+                bodyRenderer == null || !bodyRenderer.gameObject.activeInHierarchy ||
+                (!bodyRenderer.enabled && !arcadePose))
                 return;
             try
             {
@@ -359,8 +363,11 @@ namespace TheCoinGameVR
             {
                 armSkin.BakeMesh(bakedArmMesh);
                 armVisual.enabled = true;
-                posedHandRenderer = bodyRenderer;
-                bodyRenderer.enabled = false;
+                if (bodyRenderer.enabled)
+                {
+                    posedHandRenderer = bodyRenderer;
+                    bodyRenderer.enabled = false;
+                }
             }
         }
 

@@ -68,9 +68,13 @@ namespace TheCoinGameVR
         private FsmBool gamePaused;
         private float seatedPitch;
 
-        private bool CanReadMotionInput =>
-            MotionInputSelected && !motionInteropFailed && vrMasterWanted && sessionStarted && trackingEnabled &&
+        private bool CanSampleControllers =>
+            !motionInteropFailed && vrMasterWanted && sessionStarted && trackingEnabled &&
             !pendingSceneRebuild && lastSessionState == OpenXrFocused;
+
+        private bool CanReadMotionInput => MotionInputSelected && CanSampleControllers;
+        private bool CanReadSettingsOrMotion => CanSampleControllers &&
+            MotionSettingsChord.AllowInput(MotionInputSelected, vrSettingsOpen);
 
         private bool CanUseMotionInput =>
             CanReadMotionInput && currentPoseValid && referencePoseValid &&
@@ -135,9 +139,70 @@ namespace TheCoinGameVR
             }
             InstallSkeeBallMotion();
             InstallSuperHoopsMotion();
+            InstallArcadeThrow();
             InstallCoinPusherButton();
             InstallAirHockeyAim();
             InstallStockHandDrag();
+            InstallArcadeToolTracking();
+            InstallVrLeaderboardGate();
+        }
+
+        private void InstallVrLeaderboardGate()
+        {
+            if (motionOwner != this)
+                return;
+            try
+            {
+                PatchSkeeAction(typeof(BoolAnyTrue), nameof(BoolAnyTrue.OnEnter),
+                    nameof(RequireKeyboardForLeaderboard), true);
+            }
+            catch (Exception ex)
+            {
+                MelonLogger.Warning("VR leaderboard opening hook unavailable: " + ex.Message);
+            }
+        }
+
+        private static bool RequireKeyboardForLeaderboard(BoolAnyTrue __instance)
+        {
+            var owner = motionOwner;
+            if (owner == null || !owner.CanReadMotionInput || owner.useMenuCamera ||
+                __instance.Fsm?.Name != "Leaderboard CNTRLR FSM" ||
+                __instance.State?.Name != "CheckInMenu" ||
+                __instance.sendEvent?.Name != "DontShowLeaderboard")
+                return true;
+
+            if (owner.WasLeaderboardKeyReleased())
+                return true;
+
+            __instance.Fsm.Event(__instance.sendEvent);
+            __instance.Finish();
+            return false;
+        }
+
+        private bool WasLeaderboardKeyReleased()
+        {
+            const string action = "ToggleLeaderboards";
+            if (!ReInput.isReady)
+                return false;
+            Player player = ReInput.players.GetPlayer(0);
+            if (player == null)
+                return false;
+
+            try
+            {
+                player.controllers.maps.GetElementMapsWithAction(action, true, activeMotionMaps);
+                foreach (ActionElementMap map in activeMotionMaps)
+                {
+                    if (map.controllerMap is KeyboardMap && map.keyCode != KeyCode.None &&
+                        Input.GetKeyUp(map.keyCode))
+                        return true;
+                }
+                return false;
+            }
+            finally
+            {
+                activeMotionMaps.Clear();
+            }
         }
 
         private void PatchMotionQuery(string query, string postfix, Type argumentType = null)
@@ -178,9 +243,19 @@ namespace TheCoinGameVR
             leftTriggerValue = rightTriggerValue = 0f;
             try
             {
-                if (CanReadMotionInput && TryReadArmedMotionSamples(out MotionSample left, out MotionSample right))
+                if (CanReadSettingsOrMotion && TryReadArmedMotionSamples(out MotionSample left, out MotionSample right))
                 {
-                    if (left.gripValid == 1)
+                    if (vrSettingsOpen)
+                    {
+                        // Only the menu may consume these samples, including in Classic.
+                        moveStick = ApplyStickDeadZone(left);
+                        if ((right.buttons & 1) != 0) nextHeld |= UiSubmit;
+                        if ((right.buttons & 2) != 0) nextHeld |= UiCancel;
+                        if (right.trigger >= ((motionHeld & TriggerButtons) != 0 ? 0.28f : 0.50f))
+                            nextHeld |= TriggerButtons;
+                        triggerSampled = true;
+                    }
+                    else if (left.gripValid == 1)
                     {
                         moveStick = ApplyStickDeadZone(left);
                         leftTriggerValue = Mathf.Clamp01(left.trigger);
@@ -196,7 +271,7 @@ namespace TheCoinGameVR
                             nextHeld |= WatchToggle | MachineLeft;
                     }
 
-                    if (right.gripValid == 1)
+                    if (!vrSettingsOpen && right.gripValid == 1)
                     {
                         lookStick = ApplyStickDeadZone(right);
                         if (IsVrWatchOpen)
@@ -230,22 +305,30 @@ namespace TheCoinGameVR
                 }
                 else
                 {
-                    QueueMotionHandoffRelease(motionHeld);
+                    if (!vrSettingsOpen) QueueMotionHandoffRelease(motionHeld);
                     motionControlGate.Reset();
                     rightMotionArmed = false;
                 }
             }
             catch (Exception ex) when (ex is EntryPointNotFoundException || ex is DllNotFoundException)
             {
-                QueueMotionHandoffRelease(motionHeld);
+                if (!vrSettingsOpen) QueueMotionHandoffRelease(motionHeld);
                 motionControlGate.Reset();
                 rightMotionArmed = false;
                 motionInteropFailed = true;
                 MelonLogger.Warning("MOTION 0.2: OpenXR controller export unavailable: " + ex.Message);
             }
 
-            if (!triggerSampled)
+            if (!triggerSampled && !vrSettingsOpen)
             {
+                // Tracking loss can look like a button-up event. Cancel pending throws
+                // before the release reaches game actions, including a lost support hand.
+                if (rightTriggerHeld || arcadeHeldFsm != null || arcadeReleasedFsm != null)
+                {
+                    ResetSkeeBallMotion();
+                    ResetArcadeThrow();
+                    hoopsReleaseFsm = null;
+                }
                 ReleasePhysicalGrab();
                 rightTriggerHeld = physicalTriggerClaimed = false;
             }
@@ -294,7 +377,7 @@ namespace TheCoinGameVR
         private bool TryStartPhysicalGrab()
         {
             const float handReach = 1.65f;
-            if (!physicalGrabEnabled || !TryGetRightHandAim(out Ray ray))
+            if (!physicalGrabEnabled || !TryGetActionHandAim(out Ray ray))
                 return false;
 
             Collider candidate = Time.frameCount - grabCandidateFrame <= 2 ? grabCandidate : null;
@@ -377,7 +460,7 @@ namespace TheCoinGameVR
             SampleMotionInput();
             if (heldProp == null)
                 return;
-            if (heldProp.isKinematic || !TryGetRightHandAim(out Ray ray))
+            if (heldProp.isKinematic || !TryGetActionHandAim(out Ray ray))
             {
                 ReleasePhysicalGrab();
                 return;
@@ -434,17 +517,17 @@ namespace TheCoinGameVR
             motionTrackingCamera = playerCamera;
         }
 
-        private bool TryGetRightHandAim(out Ray ray)
+        private bool TryGetActionHandAim(out Ray ray)
         {
             if (!cursorRayPatched || !handAimEnabled || !CanUseMotionInput)
             {
                 ray = default(Ray);
                 return false;
             }
-            return TryGetTrackedRightAim(out ray);
+            return TryGetTrackedActionAim(out ray);
         }
 
-        private bool TryGetTrackedRightAim(out Ray ray)
+        private bool TryGetTrackedActionAim(out Ray ray)
         {
             return TryGetTrackedAim(DominantHandIndex, out ray);
         }
@@ -452,7 +535,7 @@ namespace TheCoinGameVR
         private bool TryGetTrackedAim(int hand, out Ray ray)
         {
             ray = default(Ray);
-            if (!CanReadMotionInput || motionTrackingCamera != playerCamera || playerCamera == null ||
+            if (!CanReadSettingsOrMotion || motionTrackingCamera != playerCamera || playerCamera == null ||
                 TCGVR_GetMotionSample(hand, out MotionSample sample) != 1 || sample.aimValid != 1)
                 return false;
 
@@ -465,7 +548,7 @@ namespace TheCoinGameVR
 
         private Ray GetWorldCursorAim()
         {
-            return TryGetRightHandAim(out Ray ray)
+            return TryGetActionHandAim(out Ray ray)
                 ? ray : new Ray(playerCamera.transform.position, playerCamera.transform.forward);
         }
 
@@ -502,8 +585,10 @@ namespace TheCoinGameVR
             float distance, int layerMask, Raycast action)
         {
             var owner = motionOwner;
-            if (owner != null && owner.CanUseMotionInput && IsPlayerPhaserRay(action) &&
-                owner.TryGetTrackedRightAim(out Ray phaserRay))
+            if (owner != null && owner.CanUseMotionInput && owner.TryGetWaterRaceRay(action, out Ray waterRay))
+                return Physics.Raycast(waterRay.origin, waterRay.direction, out hit, distance, layerMask);
+            if (owner != null && owner.CanUseMotionInput && (IsPlayerPhaserRay(action) || IsArcadeGalleryRay(action)) &&
+                owner.TryGetTrackedActionAim(out Ray phaserRay))
                 return Physics.Raycast(phaserRay.GetPoint(0.06f), phaserRay.direction, out hit, distance, layerMask);
 
             if (owner == null || !owner.CanUseMotionInput ||
@@ -521,7 +606,7 @@ namespace TheCoinGameVR
             if (!hover && !buttonCheck && !cardCheck && !pickupCheck && !prizeCheck)
                 return Physics.Raycast(origin, direction, out hit, distance, layerMask);
 
-            bool handAim = owner.TryGetRightHandAim(out Ray ray);
+            bool handAim = owner.TryGetActionHandAim(out Ray ray);
             Vector3 aimOrigin = handAim ? ray.origin : origin;
             Vector3 aimDirection = handAim ? ray.direction : direction;
             // The extra cast length accounts for the controller's offset from the stock
@@ -657,7 +742,7 @@ namespace TheCoinGameVR
         {
             var owner = motionOwner;
             bool ui = __0 == "UIHorizontal" || __0 == "UIVertical";
-            if (owner == null || (ui ? !owner.CanReadMotionInput :
+            if (owner == null || owner.vrSettingsOpen || (ui ? !owner.CanReadMotionInput :
                 __instance.id != 0 || !owner.CanUseMotionInput))
                 return;
 
@@ -744,7 +829,7 @@ namespace TheCoinGameVR
         {
             var owner = motionOwner;
             bool horizontal = action == "UIHorizontal";
-            if (result || owner == null || !owner.CanReadMotionInput ||
+            if (result || owner == null || owner.vrSettingsOpen || !owner.CanReadMotionInput ||
                 (!horizontal && action != "UIVertical"))
                 return;
             owner.SampleMotionInput();
@@ -758,7 +843,7 @@ namespace TheCoinGameVR
         private static void MotionMenuMove(ref Vector2 __result)
         {
             var owner = motionOwner;
-            if (owner == null || !owner.CanReadMotionInput || !owner.IsMenuNavigationContext ||
+            if (owner == null || owner.vrSettingsOpen || !owner.CanReadMotionInput || !owner.IsMenuNavigationContext ||
                 __result.sqrMagnitude > 0.01f)
                 return;
             owner.SampleMotionInput();

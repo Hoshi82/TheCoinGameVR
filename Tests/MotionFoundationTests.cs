@@ -20,7 +20,7 @@ internal static class MotionFoundationTests
             if (!System.IO.File.Exists(path)) path = System.IO.Path.Combine(args[1], new AssemblyName(eventArgs.Name).Name + ".dll");
             return System.IO.File.Exists(path) ? Assembly.LoadFrom(path) : null;
         };
-        try { Run(); TestStockIL(managed); Console.WriteLine("PASS: " + assertions + " assertions"); return 0; }
+        try { Run(); TestPromptLabels(); TestArcade(managed); TestStockIL(managed); Console.WriteLine("PASS: " + assertions + " assertions"); return 0; }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
 
@@ -44,6 +44,25 @@ internal static class MotionFoundationTests
         gate.Reset();
         Check(!gate.Allow(true, false), "Mode change with held trigger must remain blocked");
         Check(gate.Allow(true, true), "Neutral after mode change must re-arm");
+
+        var shortcut = new MotionSettingsChord();
+        Check(!shortcut.Toggle(true, 4, 4), "Held sticks must not open settings on startup");
+        Check(!shortcut.Toggle(true, 0, 0), "Released sticks arm the settings chord");
+        Check(!shortcut.Toggle(true, 4, 0), "One click is not the settings chord");
+        Check(shortcut.Toggle(true, 4, 4), "Both sticks open settings from Classic");
+        Check(!shortcut.Toggle(true, 4, 4), "Holding must not close settings again");
+        Check(!shortcut.Toggle(true, 0, 4), "Partial release must not rearm the shortcut");
+        Check(!shortcut.Toggle(true, 4, 4), "Both clicks must be released before closing");
+        Check(!shortcut.Toggle(true, 0, 0) && shortcut.Toggle(true, 4, 4), "Fresh chord closes settings");
+        shortcut.Toggle(true, 0, 0);
+        Check(!shortcut.Toggle(false, 4, 4), "Unavailable controllers cannot toggle settings");
+        Check(!shortcut.Toggle(true, 4, 4), "Tracking recovery must require release");
+        Check(!shortcut.Toggle(true, 1, 2), "Face buttons alone must not toggle settings");
+        Check(shortcut.Toggle(true, 5, 6), "Stick bit is independent of face buttons");
+        Check(!MotionSettingsChord.AllowInput(false, false), "Classic gameplay blocks motion input");
+        Check(MotionSettingsChord.AllowInput(false, true), "Classic allows menu input and pointer");
+        Check(MotionSettingsChord.AllowInput(true, false), "Motion gameplay remains available");
+        Check(MotionSettingsChord.AllowInput(true, true), "Motion settings remain available");
 
         var gesture = new MotionStickGesture();
         Check(!gesture.UseItem(false, true, true), "Stick down must not consume before chord detection");
@@ -115,6 +134,79 @@ internal static class MotionFoundationTests
             Vector3 axisBefore = before * new Vector3(0f, left ? 1f : -1f, 0f);
             Vector3 axisAfter = after * new Vector3(0f, left ? 1f : -1f, 0f);
             Check((axisBefore - axisAfter).sqrMagnitude < 0.000001f, "Local pitch axis must remain fixed during correction");
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestPromptLabels()
+    {
+        var labels = new MotionPromptLabels();
+        const string grab = "Text_GRAB_glyphSupported";
+        const string interact = "Text_INTERACT_glyphSupported";
+        const string trigger = "<sprite name=\"controller/microsoft_xbox_one_controller/right_trigger\">";
+        const string button = "<sprite name=\"controller/microsoft_xbox_one_controller/x\">";
+        const string source = trigger + " = Grab<br>" + button + " = Inventory";
+        const string left = "<b>[LT]</b> = Grab<br><b>[LG]</b> = Inventory";
+        const string right = "<b>[RT]</b> = Grab<br><b>[RG]</b> = Inventory";
+        Check(labels.ForDisplay(grab, source, true, true) == left, "Left trigger and grip on live Xbox hints");
+        Check(labels.ForDisplay(grab, source, true, false) == right, "Layout change on the same grab panel");
+        Check(labels.ForDisplay(grab, source, false, false) == source, "Classic restores original sprites");
+        Check(labels.ForDisplay(grab, source, true, true) == left, "Motion restores left labels");
+        Check(labels.ForDisplay(interact, trigger + " = Interact", true, true) == "<b>[LT]</b> = Interact", "LT interaction");
+        Check(labels.ForDisplay(interact, " = Interact", true, false) == "<b>[RT]</b> = Interact", "Missing device glyph");
+        Check(labels.ForDisplay(grab, "{InteractWorld} = Grab<br>{PickUpItem} = Inventory", true, true) == left, "Unresolved glyphs");
+        Check(labels.ForDisplay(grab, "F = Greifen\nX = Inventar", true, true) ==
+            "<b>[LT]</b> = Greifen<br><b>[LG]</b> = Inventar", "Preserve translated captions");
+        Check(labels.ForDisplay("Text_glyphSupported", source, true, true) == source, "Ignore unrelated UI");
+        Check(labels.ForDisplay(grab, "Unexpected", true, true) == "Unexpected", "Unknown format is preserved");
+        foreach (string name in new[] { "EAT FOOD", "DRINK", "IGNITE", "SCRATCH", "USE" })
+        {
+            string panel = "Text_" + name + "_glyphSupported";
+            const string item = "{ConsumeItem} = Use<br>" + source;
+            Check(labels.ForDisplay(panel, item, true, true) == "<b>[LS]</b> = Use<br>" + left, "Left item panel " + name);
+            Check(labels.ForDisplay(panel, item, true, false) == "<b>[RS]</b> = Use<br>" + right, "Right item panel " + name);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TestArcade(string managed)
+    {
+        foreach (float x in new[] { -0.055f, -0.11f, -16f, 70f, 88f, 0f })
+        {
+            Check(VrArcadeMath.ForHand(x, 1) == x, "Right-hand preset must match upstream");
+            Check(VrArcadeMath.ForHand(x, 0) == -x, "Reflect horizontal offset, yaw and roll on left");
+        }
+        Check(VrArcadeMath.SeatHeight(0f, false) == 0f, "No extra vehicle drop");
+        Check(VrArcadeMath.SeatHeight(0f, true) == 0.25f, "Seated height assist");
+        Check(Math.Abs(VrArcadeMath.SeatHeight(-1f, true) + 0.2f) < 0.00001f, "Clamp before seated assist");
+        Check(VrArcadeMath.SeatHeight(1f, false) == 0.45f, "Maximum height");
+        Check(VrArcadeMath.ReleasePitch(42f, true) == -2f, "Keep Skee-Ball down");
+        Check(VrArcadeMath.ReleasePitch(-30f, true) == -5f, "Limit downward roll");
+        Check(VrArcadeMath.ReleasePitch(-3f, true) == -3f, "Retain shallow roll");
+        Check(VrArcadeMath.ReleasePitch(90f, false) == 55f, "Limit upward toss");
+        Check(VrArcadeMath.ReleasePitch(-90f, false) == -40f, "Limit downward toss");
+        Check(VrArcadeMath.ReleasePitch(30f, false) == 30f, "Retain normal toss angle");
+        int[] cabinets = { 0, 1, 2, 3, 4, 7, 8, 10 };
+        for (int i = 0; i < cabinets.Length; i++)
+        {
+            int next = VrArcadeMath.NextCabinet(cabinets, cabinets[i], 1);
+            Check(next == cabinets[(i+1) % cabinets.Length], "Skip disabled cabinets and wrap");
+            Check(VrArcadeMath.NextCabinet(cabinets, next, -1) == cabinets[i], "Reverse cabinet selection");
+        }
+        Check(VrArcadeMath.NextCabinet(cabinets, -1, -1) == 0, "Unknown cabinet falls back safely");
+
+        var assemblies = new[] { "Assembly-CSharp.dll", "Assembly-CSharp-firstpass.dll", "PlayMaker.dll" }
+            .Select(name => Assembly.LoadFrom(System.IO.Path.Combine(managed, name))).ToArray();
+        foreach (string hook in new[] {
+            "SetPosition.DoSetPosition", "CreateObject.OnEnter", "BoolAnyTrue.OnEnter", "Wait.OnEnter",
+            "RewiredPlayerGetButton.DoUpdate", "RewiredPlayerGetButtonUp.DoUpdate", "AddForce.DoAddForce",
+            "FloatOperator.DoFloatOperator", "FloatClamp.DoClamp", "SetFsmFloat.DoSetFsmFloat",
+            "GetRotation.DoGetRotation", "FloatCompare.DoCompare", "Raycast.DoRaycast" })
+        {
+            string[] parts = hook.Split('.');
+            string prefix = parts[0].StartsWith("Rewired") ? "Rewired.Integration.PlayMaker." : "HutongGames.PlayMaker.Actions.";
+            Type type = assemblies.Select(a => a.GetType(prefix + parts[0])).FirstOrDefault(t => t != null);
+            Check(type != null && AccessTools.Method(type, parts[1]) != null, "Missing game hook: " + hook);
         }
     }
 

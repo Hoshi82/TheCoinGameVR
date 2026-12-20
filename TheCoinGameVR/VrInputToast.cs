@@ -17,8 +17,8 @@ namespace TheCoinGameVR
         {
             string mode = inputMode.Value == VrInputMode.Classic ? "Classic" : inputMode.Value.ToString();
             string device = MotionInputSelected
-                ? "Motion Controllers (" + (BindingActionHandIndex == 0 ? "Left-handed bindings" : "Right-handed bindings") + ")"
-                : "Gamepad / Mouse & Keyboard";
+                ? "Pointer: " + (DominantHandIndex == 0 ? "Left" : "Right") + "   |   Buttons: " + controllerBindings.Value
+                : "VR Settings: click both sticks   |   F6: cycle mode";
             inputToastMessage = mode + " active\n" + device;
             inputToastUntil = Time.unscaledTime + 3f;
         }

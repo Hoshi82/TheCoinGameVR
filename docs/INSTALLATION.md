@@ -1,17 +1,17 @@
 # Installation and troubleshooting
 
 ```text
-THE COIN GAME VR — v0.0.91
-Windows x64 package, 2026-11-29. Original mod: Hoshi82.
+THE COIN GAME VR — v0.0.92
+Windows x64 package, 2026-12-20. Original mod: Hoshi82.
 Motion expansion adapted from BamaSuperman; see CREDITS.md and license notices.
-Included mod revision: exact user-tested 0.0.89 Left Motion Test D.
+Included mod revision: exact user-tested 0.0.89 Arcade Test C.
 
 REQUIREMENTS AND INSTALLATION
 1. Install Microsoft Visual C++ v14 Redistributable X64 separately:
    https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/
    https://aka.ms/vc14/vc_redist.x64.exe
 2. Close the game. Back up existing mod files and settings.
-3. Extract TheCoinGameVR-v0.0.91-Windows-x64.zip into the folder containing
+3. Extract TheCoinGameVR-v0.0.92-Windows-x64.zip into the folder containing
    TheCoinGame.exe. Keep the folder structure. MelonLoader 0.7.3 is INCLUDED;
    you do not need to download MelonLoader separately. VC++ DLLs are NOT included.
 4. Updating from an older mod: replace BOTH Mods/TheCoinGameVR.dll and
@@ -28,8 +28,9 @@ Both motion controllers must be tracked. Release all controls after switching
 input modes or recovering tracking. A short notification names the active mode
 and the motion binding layout. F5 toggles VR; F9 / Xbox View (Back) recenters yaw.
 
-Click both thumbsticks together to open VR Settings. Controller bindings selects
-Left/Right button roles; Action hand selects the physical aiming/holding hand.
+Click both thumbsticks together to open VR Settings, including in Classic mode.
+Choose Arcade calibration to adjust individual cabinets. Controller bindings selects
+Left/Right button roles; Action hand & pointer selects the physical aiming/holding hand.
 Set both to Left or both to Right for a standard setup. Single action-side stick
 click + release is Use, including mounting the bicycle. The trigger is Grab.
 Hand tilt down defaults to +30 degrees for Index; adjust in 5-degree steps.
@@ -71,5 +72,4 @@ Special thanks to BamaSuperman for building and sharing the motion expansion:
 https://github.com/BamaSuperman/The-Coin-Game-VR-Motion-Controls
 MIT license and original notices are retained. MelonLoader/OpenXR/dependencies
 keep their own licenses. Full credits and notices are in TheCoinGameVR_Docs.
-
 ```

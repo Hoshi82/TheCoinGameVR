@@ -101,7 +101,7 @@ namespace TheCoinGameVR
         private void UpdateCoinPusherButton()
         {
             if (coinReader == null || coinDropper == null || Time.frameCount - coinDropperSeenFrame > 8 ||
-                !HasCoinButtonContext() || !TryGetRightHandAim(out Ray hand))
+                !HasCoinButtonContext() || !TryGetActionHandAim(out Ray hand))
             {
                 HideCoinPusherButton();
                 return;

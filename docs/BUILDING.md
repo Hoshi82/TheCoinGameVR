@@ -38,15 +38,14 @@ Outputs:
 
 Builds do not automatically install into the game.
 
-## v0.0.91 build identity
+## v0.0.92 build identity
 
-This public package preserves the **exact user-tested Left Motion Test D binaries**.
-Their internal MelonLoader version is 0.0.89 and the startup log says Test D; the
-package version is v0.0.91. This is intentional, not the old non-motion release.
-Both native and managed DLLs must be updated together.
+The release contains the two tested Arcade Test C binaries. The startup log
+identifies this build as Arcade Test C and MelonLoader reports 0.0.89.
+Update the managed and native DLLs together.
 
-- Managed SHA-256: `a3d3bc981b61b42d5afe9d4637f78023bf27552a3c7957df8bec50f560765f5e`
-- Native SHA-256: `a4519a1b3d187d082188cf98e433a4a616ec9358303647265b3fc7c35aca08e5`
+- Managed SHA-256: `b3413d233ae85a74145711f769f2cb528606e8e6a18c3f6d9e756335f1f77c95`
+- Native SHA-256: `9ac4fb291443834df5410b94c60e8170da0c75a25583243aa254383e4f415394`
 
 The public source matches the tested development source and builds Release x64.
 Source paths, PDB paths/compiler versions can change binary hashes across build

@@ -309,6 +309,8 @@ namespace TheCoinGameVR
         private bool pmCameraBindingLogged;
         private float pmLastInjectedHeadYaw;
         private bool pmHeadYawInjected;
+        private bool IsScriptedArcadeCamera =>
+            false;
         private readonly List<object> pmDisabledVerticalActions = new List<object>();
         private readonly List<bool> pmDisabledVerticalActionEveryFrame = new List<bool>();
 
@@ -926,6 +928,7 @@ namespace TheCoinGameVR
         private long stereoHudTicks, stereoEyeTicks;
         private int stereoTimingFrames;
         private int lastHudCanvasCount;
+        private readonly MotionPromptLabels motionPromptLabels = new MotionPromptLabels();
         private Transform vrEnabledPromptRoot;
         private bool vrPromptRootOriginallyActive;
         private bool vrPromptActivationLogged;
@@ -974,7 +977,7 @@ namespace TheCoinGameVR
             InstallMotionInput();
             MelonLogger.Msg("====================================");
             MelonLogger.Msg("The Coin Game VR");
-            MelonLogger.Msg("EXPERIMENTAL: Left-handed Motion Test D (independent Left/Right controller bindings). Not a public release.");
+            MelonLogger.Msg("EXPERIMENTAL: Arcade Test C (v0.0.91 + BamaSuperman v1.3.0-preview.2). Local build.");
             MelonLogger.Msg("Version 0.0.89 separate VR player HUD test (0.0.45 codebase)");
             MelonLogger.Msg("0.0.89 pose-test A: consistent FSM game yaw; detailed cursor dumps only after F11.");
             MelonLogger.Msg("0.0.89 menu-test F: head-following 16:9 menus at 2m; live action hints retained.");
@@ -1024,7 +1027,9 @@ namespace TheCoinGameVR
             motionStickGesture.Reset();
             motionHeld = motionPressed = motionReleased = 0;
             motionHandoff.Reset();
+            settingsChord.Reset();
             motionFrame = -1;
+            ResetArcadeThrow();
             ResetVrComfortScene();
             RestoreVrWatchLayout();
             cachedStereoCanvases = null;
@@ -1198,7 +1203,8 @@ namespace TheCoinGameVR
             {
                 ApplyPlayMakerHeadAim();
                 EnforceMouseLookPitchDisabled();
-                ApplyHeadAimEarly();
+                if (!IsScriptedArcadeCamera)
+                    ApplyHeadAimEarly();
                 ApplyVRBodyVisibility();
             }
 
@@ -1322,7 +1328,7 @@ namespace TheCoinGameVR
                 // rotation is applied below from the native tracking snapshot, so
                 // visible horizontal head motion does not depend on PlayMaker's
                 // camera update timing.
-                if (pmCameraBindingReady && pmEulerX != null && pmHeadYawInjected)
+                if (pmCameraBindingReady && pmEulerX != null && (pmHeadYawInjected || IsDuckPoolCameraActive))
                 {
                     // The game can overwrite the camera between Update and
                     // LateUpdate. Its FSM yaw is authoritative; deciding from a
@@ -1337,6 +1343,7 @@ namespace TheCoinGameVR
 
             if (!vrMasterWanted || !sessionStarted || !trackingEnabled || !currentPoseValid)
             {
+                RestoreArcadeTool();
                 RestoreOriginalInteractionHud();
                 SetWorldSpaceInteractionHudVisible(false);
                 RestoreBasePose(basePosition, baseRotation);
@@ -1391,6 +1398,7 @@ namespace TheCoinGameVR
             playerCamera.transform.localPosition = finalPosition;
             playerCamera.transform.localRotation = finalRotation;
             CaptureMotionTrackingOrigin();
+            UpdateArcadeToolPose();
             UpdateVrComfortVisuals();
             UpdateCoinPusherButton();
 
@@ -1517,6 +1525,8 @@ namespace TheCoinGameVR
             if (vrMasterWanted)
             {
                 vrMasterWanted = false;
+                ResetArcadeThrow();
+                ResetSkeeBallMotion();
                 ResetVrComfortScene();
                 HideCoinPusherButton();
                 vrActivationPending = false;
@@ -2024,6 +2034,12 @@ namespace TheCoinGameVR
             if (!pmCameraBindingReady || !pmNeutralEulerYStored)
                 return;
 
+            if (IsScriptedArcadeCamera)
+            {
+                RestorePlayMakerHorizontalHeadAim();
+                return;
+            }
+
             DisablePlayMakerVerticalLookActions();
 
             // Vertical mouse/gamepad look stays disabled. EulerY is driven directly
@@ -2042,7 +2058,9 @@ namespace TheCoinGameVR
             // the current physical HMD yaw to EulerX. Before adding the new HMD yaw,
             // remove the value injected on the previous pass. This prevents drift and
             // lets mouse/gamepad X and HMD yaw share the same interaction aim.
-            if (pmEulerX != null)
+            if (IsDuckPoolCameraActive)
+                RestorePlayMakerHorizontalHeadAim();
+            else if (pmEulerX != null)
             {
                 float currentEulerX = ReadFsmFloat(pmEulerX, 0.0f);
                 float gameEulerX = pmHeadYawInjected
@@ -3703,6 +3721,7 @@ namespace TheCoinGameVR
                 BeginVrTrackedHandPose();
                 PositionVrHeldItemVisualsAtHand();
                 BeginVrPhaserPose();
+                BeginArcadeBallVisual();
                 renderStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 RenderEyeWithWatchForeground(leftEyeCamera);
                 foreach (CanvasState state in hudCanvasStates)
@@ -3715,11 +3734,15 @@ namespace TheCoinGameVR
             }
             finally
             {
-                try { EndVrPhaserPose(); }
+                try { EndArcadeBallVisual(); }
                 finally
                 {
-                    try { EndVrTrackedHandPose(); }
-                    finally { EndVrHeldItemVisuals(); }
+                    try { EndVrPhaserPose(); }
+                    finally
+                    {
+                        try { EndVrTrackedHandPose(); }
+                        finally { EndVrHeldItemVisuals(); }
+                    }
                 }
                 EndWatchForeground();
                 RestoreOriginalPlayerHudAfterVrEye();
@@ -4042,6 +4065,11 @@ namespace TheCoinGameVR
                 }
 
                 object value = property.GetValue(source, null);
+                if (propertyName == "text" && value is string text && clone.gameObject == vrInteractionHudClone)
+                {
+                    value = motionPromptLabels.ForDisplay(source.name, text, MotionInputSelected,
+                        BindingActionHandIndex == 0);
+                }
                 property.SetValue(clone, value, null);
             }
             catch
@@ -7060,6 +7088,7 @@ namespace TheCoinGameVR
         public override void OnDeinitializeMelon()
         {
             ReleaseVrHeldItemVisuals();
+            ResetArcadeThrow();
             ReleaseVrArmMesh();
             DestroyVrInputToast();
             DestroyVrComfortVisuals();

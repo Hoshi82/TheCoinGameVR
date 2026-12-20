@@ -474,7 +474,7 @@ namespace TheCoinGameVR
             watchPointerTarget = null;
             if (!IsVrWatchOpen || !CanReadMotionInput || wristwatchCanvas == null ||
                 wristwatchCanvas.worldCamera != eyeCamera ||
-                !(wristwatchCanvas.transform is RectTransform rect) || !TryGetTrackedRightAim(out Ray ray))
+                !(wristwatchCanvas.transform is RectTransform rect) || !TryGetTrackedActionAim(out Ray ray))
             {
                 ResetVrWatchPointer();
                 return;

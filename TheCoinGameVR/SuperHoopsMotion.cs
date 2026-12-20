@@ -80,9 +80,8 @@ namespace TheCoinGameVR
 
             owner.SampleMotionInput();
             var player = ReInput.isReady ? ReInput.players.GetPlayer(0) : null;
-            if (((owner.motionHeld | owner.motionReleased) & ArcadeInteract) == 0 ||
-                !owner.HasActiveMap(player, "Interact") ||
-                player.GetButton(ReInput.mapping.GetActionId("Interact")))
+            if (!owner.rightMotionArmed || ((owner.motionHeld | owner.motionReleased) & ArcadeInteract) == 0 ||
+                !owner.HasActiveMap(player, "Interact"))
                 return true;
 
             if (!owner.TrySampleArcadeSwing(__instance.Fsm, upwardOnly: true))
@@ -90,8 +89,10 @@ namespace TheCoinGameVR
 
             // The cabinet also watches Interact release in this state. Only skip
             // its elapsed-time auto-shot while a tracked motion shot is in progress.
+
             if ((owner.motionReleased & ArcadeInteract) != 0)
             {
+
                 float power = Mathf.InverseLerp(0.25f, 2.3f, owner.skeePeakSpeed);
                 owner.hoopsEffectiveHold = stockLimit * Mathf.Lerp(0.35f, 1.18f, power);
                 owner.hoopsReleaseFsm = __instance.Fsm;
@@ -112,7 +113,9 @@ namespace TheCoinGameVR
                 Time.realtimeSinceStartup - owner.hoopsReleaseTime > 2f)
                 return;
 
-            __instance.storeResult.Value = owner.hoopsEffectiveHold * __instance.float2.Value;
+            float strength = owner.arcadeTuning[SuperHoopsCalibration, 3]?.Value ?? 1f;
+            __instance.storeResult.Value = owner.hoopsEffectiveHold * __instance.float2.Value *
+                Mathf.Clamp(strength, 0.5f, 1.5f);
             owner.hoopsReleaseFsm = null;
             MelonLogger.Msg(string.Format("MOTION 0.6: Super Hoops shot upward speed={0:F2} m/s, force={1:F2}",
                 owner.skeePeakSpeed, __instance.storeResult.Value));

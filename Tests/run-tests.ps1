@@ -18,7 +18,7 @@ $facade = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Fra
 $executable = Join-Path $testRoot 'MotionFoundationTests.exe'
 & $compiler /nologo "/out:$executable" "/reference:$managed\UnityEngine.CoreModule.dll" "/reference:$facade" "/reference:$loader\0Harmony.dll" `
     "$testRoot\MotionFoundationTests.cs" "$sourceRoot\MotionControlGate.cs" `
-    "$sourceRoot\MotionActionTransitions.cs" "$sourceRoot\VrHeldItemMath.cs" "$sourceRoot\StockDragIL.cs" "$sourceRoot\VrHandPoseMath.cs"
+    "$sourceRoot\MotionActionTransitions.cs" "$sourceRoot\MotionPromptLabels.cs" "$sourceRoot\VrHeldItemMath.cs" "$sourceRoot\StockDragIL.cs" "$sourceRoot\VrHandPoseMath.cs" "$sourceRoot\VrArcadeMath.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
 & $executable $managed $loader
 if ($LASTEXITCODE -ne 0) { throw 'Motion foundation tests failed' }

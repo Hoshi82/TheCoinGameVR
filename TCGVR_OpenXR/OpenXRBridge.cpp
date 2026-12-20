@@ -14,6 +14,8 @@
 #include "IUnityGraphics.h"
 #include "IUnityGraphicsD3D11.h"
 
+#include <algorithm>
+#include <iterator>
 #include <atomic>
 #include <cstring>
 #include <mutex>
@@ -58,6 +60,70 @@ static XrResult MotionCreateAction(XrAction& action, XrActionType type, const ch
     info.subactionPaths = motionHands;
     return xrCreateAction(motionSet, &info, &action);
 }
+struct MotionProfile {
+    const char* path;
+    const char* extension;
+    const char* leftPrimary;
+    const char* leftSecondary;
+    const char* rightPrimary;
+    const char* rightSecondary;
+    const char* squeeze = "squeeze/value";
+    bool enabled = false;
+};
+
+static MotionProfile motionProfiles[] = {
+    // Index force requires a deliberate squeeze even with fingers resting on the grip.
+    {"/interaction_profiles/valve/index_controller", nullptr,
+        "a/click", "b/click", "a/click", "b/click", "squeeze/force"},
+    {"/interaction_profiles/oculus/touch_controller", nullptr,
+        "x/click", "y/click", "a/click", "b/click"},
+    {"/interaction_profiles/khr/generic_controller", "XR_KHR_generic_controller",
+        "primary/click", "secondary/click", "primary/click", "secondary/click"},
+    {"/interaction_profiles/valve/frame_controller_valve", "XR_VALVE_frame_controller_interaction",
+        "dpad_right/click", "view/click", "a/click", "b/click"},
+    {"/interaction_profiles/bytedance/pico_neo3_controller", "XR_BD_controller_interaction",
+        "x/click", "y/click", "a/click", "b/click"},
+    {"/interaction_profiles/bytedance/pico4_controller", "XR_BD_controller_interaction",
+        "x/click", "y/click", "a/click", "b/click"},
+    {"/interaction_profiles/bytedance/pico4s_controller", "XR_BD_controller_interaction",
+        "x/click", "y/click", "a/click", "b/click"},
+};
+
+static XrResult MotionSuggestBindings(const MotionProfile& profile) {
+    std::vector<XrActionSuggestedBinding> bindings;
+    const XrAction actions[] = {
+        motionGrip, motionAim, motionStick, motionTrigger, motionSqueeze,
+        motionPrimary, motionSecondary, motionStickClick
+    };
+    for (int hand = 0; hand < 2; ++hand) {
+        const char* prefix = hand == 0 ? "/user/hand/left/input/" : "/user/hand/right/input/";
+        const char* components[] = {
+            "grip/pose", "aim/pose", "thumbstick", "trigger/value", profile.squeeze,
+            hand == 0 ? profile.leftPrimary : profile.rightPrimary,
+            hand == 0 ? profile.leftSecondary : profile.rightSecondary,
+            "thumbstick/click"
+        };
+        for (size_t i = 0; i < _countof(actions); ++i) {
+            char path[XR_MAX_PATH_LENGTH]{};
+            strcpy_s(path, prefix);
+            strcat_s(path, components[i]);
+            XrPath bindingPath{};
+            const XrResult result = xrStringToPath(g_instance, path, &bindingPath);
+            if (XR_FAILED(result))
+                return result;
+            bindings.push_back({actions[i], bindingPath});
+        }
+    }
+
+    XrInteractionProfileSuggestedBinding suggestion{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+    const XrResult result = xrStringToPath(g_instance, profile.path, &suggestion.interactionProfile);
+    if (XR_FAILED(result))
+        return result;
+    suggestion.countSuggestedBindings = static_cast<uint32_t>(bindings.size());
+    suggestion.suggestedBindings = bindings.data();
+    return xrSuggestInteractionProfileBindings(g_instance, &suggestion);
+}
+
 static XrResult MotionInitialize() {
     XrResult r;
     if (XR_FAILED(r = xrStringToPath(g_instance, "/user/hand/left", &motionHands[0]))) return r;
@@ -74,38 +140,20 @@ static XrResult MotionInitialize() {
     if (XR_FAILED(r = MotionCreateAction(motionPrimary, XR_ACTION_TYPE_BOOLEAN_INPUT, "primary"))) return r;
     if (XR_FAILED(r = MotionCreateAction(motionSecondary, XR_ACTION_TYPE_BOOLEAN_INPUT, "secondary"))) return r;
     if (XR_FAILED(r = MotionCreateAction(motionStickClick, XR_ACTION_TYPE_BOOLEAN_INPUT, "stick_click"))) return r;
-    // Suggest each profile independently: an unsupported profile must not
-    // prevent bindings for the user's actual controllers.
-    bool profileAccepted = false;
-    XrResult profileError = XR_ERROR_PATH_UNSUPPORTED;
-    for (int profile = 0; profile < 2; ++profile) {
-        const bool index = profile == 1;
-        std::vector<XrActionSuggestedBinding> bindings;
-        for (int i = 0; i < 2; ++i) {
-            const char* prefix = i ? "/user/hand/right/input/" : "/user/hand/left/input/";
-            // Index grip force is a deliberate squeeze, rather than merely
-            // closing the fingers around a controller strapped to the hand.
-            const char* suffix[] = {"grip/pose", "aim/pose", "thumbstick", "trigger/value", index ? "squeeze/force" : "squeeze/value",
-                (index || i) ? "a/click" : "x/click", (index || i) ? "b/click" : "y/click", "thumbstick/click"};
-            XrAction actions[] = {motionGrip,motionAim,motionStick,motionTrigger,motionSqueeze,motionPrimary,motionSecondary,motionStickClick};
-            for (int j = 0; j < 8; ++j) {
-                char path[XR_MAX_PATH_LENGTH]{};
-                strcpy_s(path, prefix); strcat_s(path, suffix[j]);
-                XrPath bindingPath{};
-                if (XR_FAILED(r = xrStringToPath(g_instance, path, &bindingPath))) return r;
-                bindings.push_back({actions[j], bindingPath});
-            }
-        }
-        XrInteractionProfileSuggestedBinding suggestion{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-        const char* path = index ? "/interaction_profiles/valve/index_controller" : "/interaction_profiles/oculus/touch_controller";
-        if (XR_FAILED(r = xrStringToPath(g_instance, path, &suggestion.interactionProfile))) return r;
-        suggestion.countSuggestedBindings = static_cast<uint32_t>(bindings.size());
-        suggestion.suggestedBindings = bindings.data();
-        r = xrSuggestInteractionProfileBindings(g_instance, &suggestion);
-        if (XR_SUCCEEDED(r)) profileAccepted = true;
-        else profileError = r;
+    bool acceptedProfile = false;
+    XrResult bindingResult = XR_ERROR_PATH_UNSUPPORTED;
+    for (const auto& profile : motionProfiles) {
+        if (!profile.enabled)
+            continue;
+        const XrResult result = MotionSuggestBindings(profile);
+        if (XR_SUCCEEDED(result))
+            acceptedProfile = true;
+        else
+            bindingResult = result;
     }
-    if (!profileAccepted) return profileError;
+    if (!acceptedProfile)
+        return bindingResult;
+
     for(int i=0;i<2;++i) {
         XrActionSpaceCreateInfo info{XR_TYPE_ACTION_SPACE_CREATE_INFO};
         info.subactionPath=motionHands[i]; info.poseInActionSpace.orientation.w=1;
@@ -3452,12 +3500,27 @@ extern "C"
         }
 
 
-        const char*
-            enabledExtensions[] =
-        {
+        std::vector<const char*> enabledExtensions{
             XR_KHR_D3D11_ENABLE_EXTENSION_NAME,
             XR_KHR_WIN32_CONVERT_PERFORMANCE_COUNTER_TIME_EXTENSION_NAME
         };
+        for (auto& profile : motionProfiles) {
+            profile.enabled = profile.extension == nullptr;
+            if (profile.enabled)
+                continue;
+
+            for (const auto& extension : extensions) {
+                if (strcmp(extension.extensionName, profile.extension) != 0)
+                    continue;
+                profile.enabled = true;
+                const auto sameExtension = [&profile](const char* name) {
+                    return strcmp(name, profile.extension) == 0;
+                };
+                if (std::none_of(enabledExtensions.begin(), enabledExtensions.end(), sameExtension))
+                    enabledExtensions.push_back(profile.extension);
+                break;
+            }
+        }
 
 
         XrInstanceCreateInfo
@@ -3507,11 +3570,11 @@ extern "C"
 
 
         createInfo.enabledExtensionCount =
-            2;
+            static_cast<uint32_t>(enabledExtensions.size());
 
 
         createInfo.enabledExtensionNames =
-            enabledExtensions;
+            enabledExtensions.data();
 
 
         result =

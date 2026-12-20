@@ -4,7 +4,7 @@ A community OpenXR PC VR mod for **The Coin Game**, by **Hoshi82**, developed wi
 support from Codex. Play with **gamepad / mouse and keyboard**, or choose optional
 **6DoF motion controllers**. Left-handed and right-handed layouts are available.
 
-**[Download v0.0.91](https://github.com/Hoshi82/TheCoinGameVR/releases/tag/v0.0.91)** ·
+**[Download latest release](https://github.com/Hoshi82/TheCoinGameVR/releases/latest)** ·
 **[Installation](docs/INSTALLATION.md)** · **[Controls](docs/CONTROLS.md)** ·
 **[Report a problem](https://github.com/Hoshi82/TheCoinGameVR/issues/new/choose)**
 
@@ -16,7 +16,7 @@ made optional tracked-controller support much faster to bring into The Coin Game
 BamaSuperman's motion implementation is reused and adapted under MIT; its original
 license is retained. See [credits](CREDITS.md) and [source provenance](docs/MOTION_PROVENANCE.md).
 
-## New in v0.0.91
+## Motion controller features
 
 - Optional tracked-controller input with Auto / Classic / Motion modes.
 - Independent **Action hand** and **Controller bindings** settings for left/right play.
@@ -33,8 +33,8 @@ scene restoration, 16:9 menus and runtime-recommended eye resolution are retaine
 1. Install the **Microsoft Visual C++ v14 Redistributable — X64** from
    [Microsoft's official page](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/).
 2. Close the game and back up any existing mod/loader installation.
-3. Download `TheCoinGameVR-v0.0.91-Windows-x64.zip` from
-   [Releases](https://github.com/Hoshi82/TheCoinGameVR/releases).
+3. Download the ZIP file ending in `-Windows-x64.zip` from the
+   [latest release](https://github.com/Hoshi82/TheCoinGameVR/releases/latest).
 4. Extract it into the folder containing `TheCoinGame.exe`, preserving its folders.
 5. On update, replace **both** `Mods/TheCoinGameVR.dll` and `TCGVR_OpenXR.dll`.
    The previous native bridge does not provide the new motion-controller exports.
@@ -124,9 +124,9 @@ See [installation, rollback and troubleshooting](docs/INSTALLATION.md).
 
 ## Source, version identity and licensing
 
-Both C# and C++ projects are included. See [building](docs/BUILDING.md). The public
-package is **v0.0.91**, containing the exact user-tested **0.0.89 Left Motion Test D**
-DLLs. Their internal marker remains unchanged to preserve those tested bytes.
+Both C# and C++ projects are included. See [building](docs/BUILDING.md). The
+[build details](docs/BUILD_IDENTITY.json) list the package version, internal mod
+version and SHA-256 checksums for the tested DLLs and ZIP file.
 
 Original mod code and the adapted motion implementation are MIT licensed, with
 preserved notices. Other bundled components retain their own licenses; the mod's
